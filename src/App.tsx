@@ -3,25 +3,23 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useRef } from 'react';
-import { Search, Globe, Shield, Zap, RefreshCw, ChevronLeft, ChevronRight, Home, ExternalLink } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Search, Globe, Shield, Zap, RefreshCw, ChevronLeft, ChevronRight, Home, ExternalLink, X, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 export default function App() {
   const [url, setUrl] = useState('');
-  const [proxyUrl, setProxyUrl] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [history, setHistory] = useState<string[]>(() => {
-    const saved = localStorage.getItem('mango_history');
+  const [tabs, setTabs] = useState<{ id: string, url: string, targetUrl: string }[]>(() => {
+    const saved = localStorage.getItem('mango_tabs');
     return saved ? JSON.parse(saved) : [];
   });
+  const [activeTabId, setActiveTabId] = useState<string | null>(tabs.length > 0 ? tabs[0].id : null);
+  const [isLoading, setIsLoading] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  const saveToHistory = (targetUrl: string) => {
-    const newHistory = [targetUrl, ...history.filter(h => h !== targetUrl)].slice(0, 5);
-    setHistory(newHistory);
-    localStorage.setItem('mango_history', JSON.stringify(newHistory));
-  };
+  useEffect(() => {
+    localStorage.setItem('mango_tabs', JSON.stringify(tabs));
+  }, [tabs]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -30,28 +28,32 @@ export default function App() {
     setIsLoading(true);
     let target = url.trim();
     
-    // Smart Search: If doesn't look like a URL, search Google
     if (!target.includes('.') || target.includes(' ')) {
       target = `https://www.google.com/search?q=${encodeURIComponent(target)}`;
     } else if (!target.startsWith('http')) {
       target = 'https://' + target;
     }
     
-    saveToHistory(target);
-    setProxyUrl(`/api/proxy?url=${encodeURIComponent(target)}`);
-  };
-
-  const handleIframeLoad = () => {
-    setIsLoading(false);
-  };
-
-  const goHome = () => {
-    setProxyUrl(null);
+    const newId = Math.random().toString(36).substring(7);
+    const newTab = { id: newId, url: target, targetUrl: `/api/proxy?url=${encodeURIComponent(target)}` };
+    setTabs([...tabs, newTab]);
+    setActiveTabId(newId);
     setUrl('');
   };
 
+  const closeTab = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const newTabs = tabs.filter(t => t.id !== id);
+    setTabs(newTabs);
+    if (activeTabId === id) {
+      setActiveTabId(newTabs.length > 0 ? newTabs[newTabs.length - 1].id : null);
+    }
+  };
+
+  const activeTab = tabs.find(t => t.id === activeTabId);
+
   return (
-    <div className="min-h-screen bg-mango-orange text-white font-sans selection:bg-white selection:text-mango-orange overflow-x-hidden">
+    <div className="min-h-screen bg-mango-orange text-white font-sans selection:bg-white selection:text-mango-orange overflow-hidden flex flex-col">
       {/* Background Shapes */}
       <div className="fixed inset-0 overflow-hidden pointer-events-none">
         <div className="absolute -top-24 -left-24 w-[400px] h-[400px] bg-white/10 rounded-full" />
@@ -59,9 +61,9 @@ export default function App() {
         <div className="absolute top-[20%] right-[10%] w-[150px] h-[150px] bg-white/10 rounded-full" />
       </div>
 
-      <div className="relative z-10 flex flex-col items-center min-h-screen">
+      <div className="relative z-10 flex flex-col items-center flex-1">
         <AnimatePresence mode="wait">
-          {!proxyUrl ? (
+          {!activeTab ? (
             <motion.div
               key="home"
               initial={{ opacity: 0, scale: 0.9 }}
@@ -96,89 +98,78 @@ export default function App() {
                   Surf Now
                 </button>
               </form>
-
-              {/* New Feature: Recent History */}
-              {history.length > 0 && (
-                <div className="mt-16 w-full max-w-xl">
-                  <h4 className="text-white/40 uppercase tracking-widest text-xs font-black mb-6">Recent Squeezes</h4>
-                  <div className="flex flex-col gap-2">
-                    {history.map((item, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => {
-                          setUrl(item);
-                          setProxyUrl(`/api/proxy?url=${encodeURIComponent(item)}`);
-                        }}
-                        className="flex items-center gap-3 p-4 bg-white/5 hover:bg-white/10 rounded-2xl border border-white/5 transition-all text-left group"
-                      >
-                        <Globe size={16} className="text-mango-yellow opacity-50 group-hover:opacity-100" />
-                        <span className="truncate text-sm font-medium opacity-80 group-hover:opacity-100">{item}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </motion.div>
           ) : (
-            <div className="w-full flex-1 flex flex-col animate-in fade-in duration-500">
+            <div className="w-full flex-1 flex flex-col animate-in fade-in duration-500 overflow-hidden">
               {/* Browser Header */}
-              <header className="bg-white/10 backdrop-blur-md border-b border-white/10 py-3 px-6 flex items-center gap-4 shrink-0">
-                <button onClick={goHome} className="flex items-center gap-2 group">
+              <header className="bg-white/10 backdrop-blur-md border-b border-white/10 py-2 px-4 flex items-center gap-4 shrink-0 overflow-x-auto no-scrollbar">
+                <button onClick={() => setActiveTabId(null)} className="flex items-center gap-2 group shrink-0">
                   <MangoIcon className="w-8 h-8 scale-75" />
-                  <span className="font-black text-xl tracking-tight hidden sm:block">Mango</span>
                 </button>
                 
-                <div className="flex-1 max-w-3xl mx-auto flex gap-2">
-                  <div className="flex items-center bg-white/10 rounded-full px-4 py-2 flex-1 border border-white/10">
-                    <Globe className="w-4 h-4 mr-2 opacity-50" />
-                    <input 
-                      type="text" 
-                      value={url}
-                      onChange={(e) => setUrl(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleSearch(e as unknown as React.FormEvent)}
-                      className="bg-transparent border-none outline-none text-sm w-full font-medium"
-                    />
-                  </div>
+                {/* Tabs Bar */}
+                <div className="flex gap-2 flex-1 overflow-x-auto no-scrollbar py-1">
+                  {tabs.map((tab) => (
+                    <div 
+                      key={tab.id}
+                      onClick={() => setActiveTabId(tab.id)}
+                      className={`flex items-center gap-2 px-4 py-2 rounded-xl cursor-pointer transition-all border ${
+                        activeTabId === tab.id 
+                          ? 'bg-white text-mango-orange border-white font-bold' 
+                          : 'bg-white/10 text-white border-white/10 hover:bg-white/20'
+                      } max-w-[200px] shrink-0`}
+                    >
+                      <Globe size={14} className={activeTabId === tab.id ? 'text-mango-orange' : 'text-white/50'} />
+                      <span className="truncate text-xs">{tab.url}</span>
+                      <button 
+                        onClick={(e) => closeTab(tab.id, e)}
+                        className="hover:bg-black/10 rounded-full p-0.5"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                  <button 
+                    onClick={() => setActiveTabId(null)}
+                    className="p-2 bg-white/10 rounded-xl hover:bg-white/20 transition-colors shrink-0"
+                  >
+                    <Plus size={16} />
+                  </button>
                 </div>
 
-                <div className="flex gap-2">
-                  <NavBtn icon={<ChevronLeft size={18} />} onClick={() => iframeRef.current?.contentWindow?.history.back()} />
-                  <NavBtn icon={<ChevronRight size={18} />} onClick={() => iframeRef.current?.contentWindow?.history.forward()} />
+                <div className="flex gap-2 shrink-0">
+                  <NavBtn icon={<ChevronLeft size={16} />} onClick={() => iframeRef.current?.contentWindow?.history.back()} />
+                  <NavBtn icon={<ChevronRight size={16} />} onClick={() => iframeRef.current?.contentWindow?.history.forward()} />
                   <NavBtn 
-                    icon={<RefreshCw size={18} className={isLoading ? 'animate-spin' : ''} />} 
+                    icon={<RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />} 
                     onClick={() => {
-                      const current = proxyUrl;
-                      setProxyUrl(null);
-                      setTimeout(() => setProxyUrl(current), 10);
+                      const current = activeTab.targetUrl;
+                      const tabId = activeTab.id;
+                      setTabs(tabs.map(t => t.id === tabId ? { ...t, targetUrl: '' } : t));
+                      setTimeout(() => {
+                        setTabs(tabs.map(t => t.id === tabId ? { ...t, targetUrl: current } : t));
+                      }, 10);
                     }} 
                   />
-                  <a 
-                    href={url.startsWith('http') ? url : 'https://' + url} 
-                    target="_blank" 
-                    rel="noopener noreferrer"
-                    className="p-2 hover:bg-white/10 rounded-xl transition-colors border border-white/5 active:scale-90"
-                    title="Open in New Tab (Bypass Proxy)"
-                  >
-                    <ExternalLink size={18} />
-                  </a>
                 </div>
               </header>
 
               {/* Iframe View */}
-              <div className="flex-1 bg-white relative h-full">
+              <div className="flex-1 bg-white relative">
                 {isLoading && (
                   <div className="absolute inset-0 z-20 bg-mango-orange/20 backdrop-blur-[2px] flex items-center justify-center">
                     <div className="bg-white p-6 rounded-3xl shadow-2xl flex flex-col items-center gap-3">
-                      <div className="w-10 h-10 border-4 border-mango-orange border-t-transparent rounded-full animate-spin" />
-                      <span className="text-mango-orange font-bold">Peeling the mango...</span>
+                      <div className="w-8 h-8 border-4 border-mango-orange border-t-transparent rounded-full animate-spin" />
+                      <span className="text-mango-orange font-bold text-sm">Squeezing...</span>
                     </div>
                   </div>
                 )}
                 <iframe
                   ref={iframeRef}
-                  src={proxyUrl}
+                  key={activeTab.id + activeTab.targetUrl}
+                  src={activeTab.targetUrl || 'about:blank'}
                   className="w-full h-full border-none bg-white absolute inset-0"
-                  onLoad={handleIframeLoad}
+                  onLoad={() => setIsLoading(false)}
                   title="Mango Browser"
                   referrerPolicy="no-referrer"
                   sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
@@ -188,9 +179,11 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        <footer className="py-6 text-white/40 text-sm font-medium mt-auto">
-          © 2026 Mango Proxy • Squeeze the Web
-        </footer>
+        {!activeTab && (
+          <footer className="py-6 text-white/40 text-sm font-medium mt-auto">
+            © 2026 Mango Proxy • Squeeze the Web
+          </footer>
+        )}
       </div>
     </div>
   );
